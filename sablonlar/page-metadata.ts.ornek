@@ -1,0 +1,307 @@
+/**
+ * page-metadata.ts: dil/URL kuralları ve sayfa metadata üreticisi (pageMetadata) tek dosyada.
+ *
+ * NE İŞE YARAR
+ *   - Hangi sayfanın hangi dillerde olduğunu tek yerde tutar (localesFor). hreflang, site haritası, proxy
+ *     yönlendirmeleri, dil menüsü ve altbilgi bağlantıları hep bu cevabı kullanır; böylece birbirleriyle çelişmez.
+ *   - Varsayılan dil önek almaz (/urun), İngilizce /en altında çevrilmiş adresle durur (/en/product), diğer diller
+ *     aynı adresi önekle kullanır (/de/urun).
+ *   - Her sayfanın <title>, meta açıklama, canonical, hreflang (+ x-default), og:url, og:image ve twitter
+ *     kartı tek fonksiyonla (pageMetadata) üretilir. Sayfalar metadata'yı elle yazmaz.
+ *
+ * NEREYE KONUR
+ *   lib/i18n.ts   (diğer şablonlar "@/lib/i18n" diye içe aktarır)
+ *   Sayfa klasörleri app/[locale]/<varsayılan dil adresi>/page.tsx olur; proxy.ts (Next 16; Next 15 ve öncesinde
+ *   middleware.ts) görünen adresi bu klasörlere yeniden yazar. Proxy taslağı rehberin 04-teknik-seo.md
+ *   bölümündedir.
+ *
+ * KULLANIM (bir sayfada)
+ *   const COPY = {
+ *     tr: { title: "Fiyatlandırma", metaTitle: "Fiyatlar: Paketler ve 14 Gün Ücretsiz Deneme", description: "…" },
+ *     en: { title: "Pricing", metaTitle: "Pricing: Plans and Free Trial", description: "…" },
+ *   }
+ *   export async function generateMetadata({ params }: LocaleParams): Promise<Metadata> {
+ *     const { locale } = await params
+ *     return pageMetadata("/fiyatlandirma", COPY, locale)
+ *   }
+ *
+ * KURALLAR
+ *   - `title` sayfanın kısa adıdır (breadcrumb, bazı başlıklar); arama sonucu `metaTitle`'ı gösterir.
+ *   - Layout'taki title.template "%s | <MARKA>" ekler: metaTitle + ek en fazla 65 karakter. Geliştirme modunda
+ *     aşan başlık konsola uyarı yazar.
+ *   - Açıklama en fazla 155-160 karakter; aranan terim ilk cümlede.
+ *   - Kök layout'a canonical ya da og:url YAZILMAZ: alt sayfalar devralır ve hepsi ana sayfayı gösterir.
+ *   - Sayfa düzeyinde openGraph verilirse layout'taki openGraph'ın TAMAMI ezilir (Next metadata birleştirmesi
+ *     sığdır). pageMetadata site geneli alanları (siteName, locale) bu yüzden tekrar yazar.
+ */
+
+import type { Metadata } from "next"
+
+// ── Diller ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Sitenin dilleri. İlk dil varsayılandır ve URL öneki almaz. Yeni dil: buraya ekleyin, sonra tip hataları yol gösterir. */
+export const LOCALES = ["tr", "en", "de"] as const
+export type Locale = (typeof LOCALES)[number]
+export const DEFAULT_LOCALE: Locale = "tr"
+
+export const isLocale = (value: string | undefined): value is Locale =>
+  value !== undefined && (LOCALES as readonly string[]).includes(value)
+
+/** Ziyaretçinin dilindeki metin; yoksa İngilizce, o da yoksa ilk dil. Eksik çeviri sayfayı çökertmez. */
+export function localeCopy<T extends Record<string, unknown>>(copy: T, locale: string): T[keyof T] {
+  if (locale in copy) return copy[locale as keyof T]
+  if ("en" in copy) return copy["en" as keyof T]
+  return copy[Object.keys(copy)[0] as keyof T]
+}
+
+/** Open Graph dil etiketleri. */
+export const OG_LOCALE: Record<Locale, string> = { tr: "tr_TR", en: "en_US", de: "de_DE" }
+
+// ── Başlık sınırları ─────────────────────────────────────────────────────────────────────────────────────────────
+
+export const BRAND = "<MARKA>"
+/** Layout'taki title.template ile aynı olmalı: title: { template: `%s${BRAND_SUFFIX}` }. */
+export const BRAND_SUFFIX = ` | ${BRAND}`
+/** Semrush 70 karakterden uzun başlığı uyarır; Google sonuç satırını yaklaşık 60 karakterde keser. */
+export const MAX_TITLE = 65
+export const MAX_DESCRIPTION = 160
+
+// ── İngilizce adresler ───────────────────────────────────────────────────────────────────────────────────────────
+
+/** İlk adres parçası: varsayılan dil → İngilizce. Listede olmayan parça iki dilde aynıdır (/about, /blog). */
+const SEGMENTS_EN: Record<string, string> = {
+  urun: "product",
+  fiyatlandirma: "pricing",
+  iletisim: "contact",
+  sss: "faq",
+  cozumler: "solutions",
+  sektorler: "sectors",
+  rehber: "guides",
+  araclar: "tools",
+  karsilastirma: "compare",
+}
+
+/** İkinci adres parçası, ilk parçaya göre. Yalnız İngilizcesi açılan sayfalar listelenir. */
+const SECOND_SEGMENTS_EN: Record<string, Record<string, string>> = {
+  cozumler: { "e-fatura": "e-invoicing", "stok-takibi": "inventory-tracking" },
+  araclar: { "ornek-hesaplayici": "sample-calculator" },
+}
+
+const invert = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([a, b]) => [b, a]))
+const SEGMENTS_DEFAULT = invert(SEGMENTS_EN)
+const SECOND_SEGMENTS_DEFAULT = Object.fromEntries(
+  Object.entries(SECOND_SEGMENTS_EN).map(([first, map]) => [first, invert(map)]),
+) as Record<string, Record<string, string>>
+
+const split = (path: string) => path.split("/").filter(Boolean)
+const clean = (path: string) => `/${split(path).join("/")}`
+
+function segmentsToEn(parts: string[]) {
+  const [first, second, ...rest] = parts
+  if (first === undefined) return parts
+  const out = [SEGMENTS_EN[first] ?? first]
+  if (second !== undefined) out.push(SECOND_SEGMENTS_EN[first]?.[second] ?? second)
+  return [...out, ...rest]
+}
+
+/** İngilizce adres parçaları → klasör adları ("solutions/e-invoicing" → "cozumler/e-fatura"). */
+export function segmentsToDefault(parts: string[]) {
+  const [first, second, ...rest] = parts
+  if (first === undefined) return parts
+  const defaultFirst = SEGMENTS_DEFAULT[first] ?? first
+  const out = [defaultFirst]
+  if (second !== undefined) out.push(SECOND_SEGMENTS_DEFAULT[defaultFirst]?.[second] ?? second)
+  return [...out, ...rest]
+}
+
+// ── Hangi sayfa hangi dilde ──────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Ana pazara ya da ana dile özgü sayfalar (örnek: yerel mevzuat rehberi, ana dile özgü şablonlar): varsayılan dil
+ * ve İngilizce. Diğer diller bu sayfaya bağlanmaz, adresleri varsayılan dildeki sayfaya 308 ile gider.
+ */
+export const LOCAL_MARKET_PATHS: readonly string[] = ["/yerel-mevzuat-rehberi"]
+
+/**
+ * Yalnız varsayılan dilde açılan sayfalar ve bölümler (alt sayfaları dahil). Kural: talep ölçülmeden çevrilmez.
+ * Bir dilin talebi ölçülünce sayfa PARTLY_TRANSLATED'a o dille eklenir.
+ */
+export const UNTRANSLATED_PATHS: readonly string[] = ["/araclar", "/rehber/yerel-terim-nedir"]
+
+/**
+ * UNTRANSLATED_PATHS altındaki, bir ya da birkaç dilde daha açılmış sayfalar (birebir adres). hreflang ve site
+ * haritası tam olarak bu dilleri listeler; diğer diller varsayılan dile 308 ile gider.
+ */
+const PARTLY_TRANSLATED: Record<string, readonly Locale[]> = {
+  "/araclar/ornek-hesaplayici": ["tr", "en"],
+}
+
+const under = (list: readonly string[], path: string) => {
+  const c = clean(path)
+  return list.some((p) => c === p || c.startsWith(`${p}/`))
+}
+
+/** Bir sayfanın var olduğu diller. hreflang, site haritası, proxy ve dil menüsü yalnız buna bakar. */
+export const localesFor = (path: string): readonly Locale[] =>
+  PARTLY_TRANSLATED[clean(path)] ??
+  (under(UNTRANSLATED_PATHS, path)
+    ? [DEFAULT_LOCALE]
+    : under(LOCAL_MARKET_PATHS, path)
+      ? ([DEFAULT_LOCALE, "en"] as const)
+      : LOCALES)
+
+// ── Adres üretimi ────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * İç (varsayılan dil) yolun o dildeki görünen adresi: ("/urun", "en") → "/en/product". Sayfa o dilde yoksa
+ * varsayılan dildeki adres döner; bağlantılar hiçbir zaman yönlendirmeye (308) gitmez.
+ */
+export function localizePath(path: string, locale: Locale): string {
+  const parts = split(path)
+  if (locale === DEFAULT_LOCALE || !localesFor(path).includes(locale)) return `/${parts.join("/")}`
+  if (locale === "en") return `/${["en", ...segmentsToEn(parts)].join("/")}`
+  return `/${[locale, ...parts].join("/")}`
+}
+
+/**
+ * İçerikte bağlantılar her zaman varsayılan dilin iç yolu olarak yazılır ("/sektorler#x", "/blog?x=1"); bu fonksiyon
+ * onları ziyaretçinin diline çevirir. Dış bağlantılar, mailto/tel ve sayfa içi çapalar olduğu gibi kalır.
+ */
+export function localizeHref(href: string, locale: Locale) {
+  if (!href.startsWith("/") || href.startsWith("//")) return href
+  const [, path, tail] = href.match(/^([^?#]*)(.*)$/)!
+  const localized = localizePath(path, locale)
+  return `${localized === "/" ? "/" : localized}${tail}`
+}
+
+/** Görünen adres → dil + iç yol ("/en/solutions/e-invoicing" → { en, "/cozumler/e-fatura" }). */
+export function parseVisiblePath(path: string): { locale: Locale; internal: string } {
+  const parts = split(path)
+  const first = parts[0]
+  if (first === "en") return { locale: "en", internal: `/${segmentsToDefault(parts.slice(1)).join("/")}` }
+  if (isLocale(first) && first !== DEFAULT_LOCALE) return { locale: first, internal: `/${parts.slice(1).join("/")}` }
+  return { locale: DEFAULT_LOCALE, internal: `/${(first === DEFAULT_LOCALE ? parts.slice(1) : parts).join("/")}` }
+}
+
+/**
+ * Dil menüsü bir sayfanın olmadığı dile geçince nereye gitsin. Aynı sayfayı yeniden yüklemek "menü çalışmıyor"
+ * izlenimi verir; o dildeki en yakın sayfaya gidilir.
+ */
+const LANGUAGE_FALLBACK: Record<string, string> = {
+  "/araclar": "/urun",
+  "/rehber/yerel-terim-nedir": "/urun",
+  "/yerel-mevzuat-rehberi": "/iletisim",
+}
+
+/** Aynı sayfanın başka dildeki adresi (dil menüsü, altbilgideki <a hreflang> bağlantıları). */
+export function switchLocaleHref(visiblePath: string, tail: string, target: Locale) {
+  const { internal } = parseVisiblePath(visiblePath)
+  // Blog yazılarının her dilde ayrı slug'ı var: diğer dilin blog listesine gidilir.
+  if (internal.startsWith("/blog/")) return localizePath("/blog", target)
+  if (!localesFor(internal).includes(target)) {
+    const c = clean(internal)
+    const fallback = Object.entries(LANGUAGE_FALLBACK).find(([p]) => c === p || c.startsWith(`${p}/`))?.[1]
+    return localizePath(fallback ?? "/", target)
+  }
+  return `${localizePath(internal, target)}${tail}`
+}
+
+/** Mutlak adres; ana sayfa sondaki eğik çizgi olmadan (canonical ve hreflang ile aynı yazım). */
+export const absoluteUrl = (siteUrl: string, path: string, locale: Locale) => {
+  const visible = localizePath(path, locale)
+  return visible === "/" ? siteUrl : `${siteUrl}${visible}`
+}
+
+// ── Metadata ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** canonical (sayfanın kendi dilinde) + hreflang (yalnız var olduğu diller) + x-default + RSS. */
+export function alternatesFor(internalPath: string, locale: Locale): NonNullable<Metadata["alternates"]> {
+  const languages = Object.fromEntries(localesFor(internalPath).map((l) => [l, localizePath(internalPath, l)]))
+  return {
+    canonical: localizePath(internalPath, locale),
+    languages: { ...languages, "x-default": localizePath(internalPath, DEFAULT_LOCALE) },
+    // Blogun RSS'i her sayfanın <head>'inde: besleme okuyucuları ve tarayıcılar onu buradan bulur.
+    types: { "application/rss+xml": [{ url: "/feed.xml", title: `${BRAND} Blog` }] },
+  }
+}
+
+/**
+ * Paylaşım görseli: başlıktan çizilen /og?t=…&l=…&s=… adresi. İmza, rotanın logonuzun altına keyfi metin
+ * çizmesini engeller (imzasız başlık 404). Gizli bir anahtar değildir; istemci paketlerinde de çalışan düz bir
+ * özettir. /og rotası (next/og ImageResponse) kurulmadıysa OG_ROUTE_ENABLED=false bırakın: herkes site görselini
+ * (app/opengraph-image.tsx) alır.
+ * Uyarı: next/og (Satori) Arapça harf bağlarını çizemez; Arapça başlıkta site görseline düşülür.
+ */
+const OG_ROUTE_ENABLED = true
+const OG_SALT = "<marka>-og-v1"
+
+function fnv1a(input: string) {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(36)
+}
+
+export const ogSignature = (title: string, locale: Locale) => fnv1a(`${OG_SALT}|${locale}|${title}`)
+const hasArabicScript = (text: string) => /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text)
+
+export function ogImagePath(title: string, locale: Locale) {
+  if (!OG_ROUTE_ENABLED || hasArabicScript(title)) return "/opengraph-image"
+  const params = new URLSearchParams({ t: title, l: locale, s: ogSignature(title, locale) })
+  return `/og?${params.toString()}`
+}
+
+/** `title`: kısa ad; `metaTitle`: arama sonucu ve önizleme başlığı. İkisine de layout " | <MARKA>" ekler. */
+export type PageCopy = { title?: string; metaTitle?: string; description?: string }
+
+function warnLengths(path: string, locale: Locale, title?: string, description?: string) {
+  const len = (text: string) => [...text].length
+  if (!title) console.warn(`[seo] ${locale} ${path}: başlık yok`)
+  else if (len(title) + len(BRAND_SUFFIX) > MAX_TITLE)
+    console.warn(`[seo] ${locale} ${path}: başlık ${len(title) + len(BRAND_SUFFIX)} karakter (sınır ${MAX_TITLE})`)
+  if (!description) console.warn(`[seo] ${locale} ${path}: meta açıklama yok`)
+  else if (len(description) > MAX_DESCRIPTION)
+    console.warn(`[seo] ${locale} ${path}: açıklama ${len(description)} karakter (sınır ${MAX_DESCRIPTION})`)
+}
+
+/**
+ * Bir sayfanın ziyaretçi dilindeki metadata'sı. `extra` olduğu gibi eklenir (örnek: { robots: { index: false } }).
+ */
+export function pageMetadata(
+  internalPath: string,
+  copy: Partial<Record<Locale, PageCopy>>,
+  rawLocale: string,
+  extra: Metadata = {},
+): Metadata {
+  const locale: Locale = isLocale(rawLocale) ? rawLocale : DEFAULT_LOCALE
+  // Bir dilde metin yoksa sayfa İngilizceyi gösterir (localeCopy); başlık da öyle.
+  const pageCopy = copy[locale] ?? copy.en ?? copy[DEFAULT_LOCALE] ?? {}
+  const title = pageCopy.metaTitle ?? pageCopy.title
+  const { description } = pageCopy
+  if (process.env.NODE_ENV !== "production") warnLengths(internalPath, locale, title, description)
+  const images = title ? [{ url: ogImagePath(title, locale), width: 1200, height: 630, alt: title }] : undefined
+  return {
+    ...(title ? { title } : {}),
+    ...(description ? { description } : {}),
+    alternates: alternatesFor(internalPath, locale),
+    openGraph: {
+      type: "website",
+      siteName: BRAND,
+      locale: OG_LOCALE[locale],
+      // og:locale:alternate yazılmaz: hreflang zaten dilleri listeliyor (HTML hafifletme).
+      url: localizePath(internalPath, locale),
+      ...(title ? { title: `${title}${BRAND_SUFFIX}` } : {}),
+      ...(description ? { description } : {}),
+      ...(images ? { images } : {}),
+    },
+    // twitter:title ve description openGraph'tan dolar. Görsel düz adres verilir; nesne verilince Next
+    // twitter:image:alt/width/height etiketlerini de yazar (gereksiz HTML).
+    twitter: { card: "summary_large_image", ...(images ? { images: images.map((image) => image.url) } : {}) },
+    ...extra,
+  }
+}
+
+/** app/[locale] altındaki sayfaların props'u. */
+export type LocaleParams = { params: Promise<{ locale: string }> }

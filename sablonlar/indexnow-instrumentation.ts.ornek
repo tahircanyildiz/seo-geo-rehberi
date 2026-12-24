@@ -1,0 +1,79 @@
+/**
+ * indexnow-instrumentation.ts: her canlı açılışta site haritasını IndexNow'a bildirir.
+ *
+ * NE İŞE YARAR
+ *   IndexNow (https://www.indexnow.org) Bing'e (Copilot Bing dizinini kullanır; ChatGPT aramasının da büyük ölçüde
+ *   Bing'e dayandığı yaygın kabuldür), Yandex'e ve protokole katılan diğer motorlara "bu adresler değişti" der; bir
+ *   sonraki taramayı beklemezsiniz. Bu dosya canlı sunucu her açıldığında (her deploy) 60 saniye bekler, kendi site
+ *   haritasını okur ve bütün adresleri tek istekte gönderir. Google IndexNow kullanmaz; Google için site haritası +
+ *   Search Console yeterlidir.
+ *
+ * NEREYE KONUR
+ *   instrumentation.ts   (proje kökü; src/ kullanıyorsanız src/instrumentation.ts). Next.js bu dosyanın register()
+ *   fonksiyonunu sunucu açılışında bir kez çağırır. Fonksiyonu başka yerden de çağırmak isterseniz (örnek: blog
+ *   yazısı yayınlanınca tek adres göndermek) submitToIndexNow'u lib/indexnow.ts'e taşıyıp oradan içe aktarın.
+ *
+ * KURULUM
+ *   1. Anahtar üretin (8-128 karakter, harf/rakam/tire):  openssl rand -hex 16
+ *   2. public/<ANAHTAR>.txt dosyası açın, içine yalnız anahtarı yazın. https://<ALAN_ADI>/<ANAHTAR>.txt 200 dönmeli.
+ *      (Anahtar dosyası tasarım gereği herkese açıktır; yine de rehberlere, örneklere kopyalamayın.)
+ *   3. Ortam değişkenleri (değerleri koda yazmayın):
+ *        INDEXNOW_SUBMIT=1         yalnız CANLI sunucuda. Test sunucusu, önizleme ve derleme gönderim YAPMAZ.
+ *        INDEXNOW_KEY=<ANAHTAR>
+ *        INDEXNOW_HOST=<ALAN_ADI>  (https:// olmadan)
+ *   4. Proxy/middleware matcher'ı .txt dosyalarını dil yönlendirmesine sokmamalı.
+ *
+ * NEDEN SİTE HARİTASI KENDİ SUNUCUDAN OKUNUYOR
+ *   Sunucudan sunucuya istek CDN'den (Cloudflare) geçerse bot doğrulama sayfası alabilir; site haritası yerine HTML
+ *   gelir ve 0 adres gönderilir. 127.0.0.1 üzerinden kendi konteynerinize sorun.
+ *
+ * DOĞRULAMA
+ *   Deploy'dan ~1 dk sonra sunucu loglarında:  [indexnow] <N> URL gönderildi: HTTP 200   (202 de başarıdır)
+ *   Bing Webmaster Tools > IndexNow sayfasında gönderimler görünür.
+ */
+
+const DELAY_MS = 60_000
+const TIMEOUT_MS = 30_000
+
+export async function register() {
+  // Yalnız Node çalışma zamanında ve yalnız bayrak açıkken (canlı sunucu).
+  if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.INDEXNOW_SUBMIT !== "1") return
+  // Yeni konteyner trafiğe hazır olsun; motorlar adresleri hemen çekebilir.
+  console.log(`[indexnow] açılış: ${DELAY_MS / 1000} sn sonra site haritası gönderilecek`)
+  setTimeout(() => {
+    submitSitemapToIndexNow().catch((error) => console.error("[indexnow] gönderilemedi", error))
+  }, DELAY_MS)
+}
+
+async function submitSitemapToIndexNow() {
+  const host = process.env.INDEXNOW_HOST
+  const key = process.env.INDEXNOW_KEY
+  if (!host || !key) {
+    console.warn("[indexnow] INDEXNOW_HOST ya da INDEXNOW_KEY yok, gönderilmedi")
+    return
+  }
+  const local = `http://127.0.0.1:${process.env.PORT || 3000}/sitemap.xml`
+  const res = await fetch(local, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) })
+  const xml = await res.text()
+  const origin = `https://${host}`
+  const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)]
+    .map((match) => match[1])
+    .filter((url) => url === origin || url.startsWith(`${origin}/`))
+  if (!urls.length) {
+    console.warn(`[indexnow] site haritasında adres yok (${local}: HTTP ${res.status}), gönderilmedi`)
+    return
+  }
+  await submitToIndexNow(urls, { host, key })
+}
+
+/** En fazla 10.000 adres tek istekte gider. Blog yayını gibi tekil olaylarda da kullanılabilir. */
+export async function submitToIndexNow(urlList: string[], { host, key }: { host: string; key: string }) {
+  const res = await fetch("https://api.indexnow.org/indexnow", {
+    method: "POST",
+    headers: { "content-type": "application/json; charset=utf-8" },
+    body: JSON.stringify({ host, key, keyLocation: `https://${host}/${key}.txt`, urlList: urlList.slice(0, 10_000) }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  })
+  console.log(`[indexnow] ${Math.min(urlList.length, 10_000)} URL gönderildi: HTTP ${res.status}`)
+  return res.status
+}

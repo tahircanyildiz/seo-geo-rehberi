@@ -1,0 +1,83 @@
+{
+  "_doc": "blog-link-rules.json: blog yazılarının GÖVDESİNDEKİ bağlantıları sayfa çizilirken düzelten kurallar. Otomatik içerik üreten bir CMS (ya da blog servisiniz) bağlantıları kendisi yazar ve çoğu yanlış yere gider: ana sayfaya giden 'Daha fazla bilgi al' düğmeleri, ticari terimin yanlış sayfaya gitmesi, birleştirilip yönlendirilen yazılara giden bağlantılar, ölü dış bağlantılar. Bu dosyayı hem sayfa (render) hem haftalık denetim betiği okur; ikisi aynı sonucu verir. Desenler bağlantı METNİNE uygulanır: küçük harfe çevrilmiş, Türkçe harfleri sadeleştirilmiş (ç→c, ğ→g, ı→i, ö→o, ş→s, ü→u), boşlukları teke indirilmiş metne. Hedefler her zaman varsayılan dilin İÇ yoludur; başka dildeki yazıda hedef o dilin adresine çevrilir. KARAR SIRASI: 1) 'generic' eşleşirse bağlantı yazının konu sayfasına (blog-hubs.ts) gider ve metni o sayfanın arama terimi olur. 2) 'cta' eşleşirse sabit hedefe gider. 3) 'anchors' içinde eşleşen İLK kural hedeftir; bağlantı zaten yayında kalan bir blog yazısına gidiyorsa ancak eşleşen kurallardan biri 'always' ise değiştirilir (ana ticari terim rakip yazıya değil ürün sayfasına bağlanmalı). Karar kural kural değil eşleşen kümenin tamamına bakarak verilir; böylece denetim, zaten düzeltilmiş yazıyı tekrar okuduğunda aynı sonuca varır. 4) Yönlendirilen yazıya giden bağlantı yönlendirme hedefine yazılır. 5) 'movedPages' içindeki eski adres yeni adrese yazılır (308'e bağlantı verilmez). 6) 'weak' sayfaya (form, yasal metin, hakkımızda) giden ve hiçbir kurala uymayan bağlantı yazının konu sayfasına gider. 7) 'deadExternal' desenine uyan dış bağlantı kaldırılır, metni düz yazı olarak kalır. Hiçbir kural yazıyı kendisine bağlatamaz. SIRA ÖNEMLİ: dar terim geniş terimden ÖNCE gelir (örnek: 'restoran stok' kuralı genel 'stok takibi' kuralından önce; 'eczane fatura' kuralı genel 'e-fatura programı' kuralından önce). Yeni araç sayfalarının kuralları sona eklenir: eski kurala da uyan bir metin eski ticari hedefini korur, ölçülen sayfaların bağlantıları kaymaz. Başka dillerin terimleri, Türkçe karşılığının hemen arkasına yazılır. 'Nasıl yapılır' metinleri (adım, kurulum, entegrasyon, rehber) negatif ileri bakışla dışarıda bırakılır; yazarın seçtiği adım adım yazı hedefi korunur. Her yeni kuraldan sonra denetim betiği çalıştırılır. Aşağıdaki adresler uydurma bir ön muhasebe SaaS'ına aittir; kendi sayfalarınızla değiştirin.",
+  "_nereye": "lib/content/blog-link-rules.json  (okuyan: lib/blog-links.mjs ve scripts/blog-link-audit.mjs; '_' ile başlayan anahtarlar açıklamadır, kod okumaz)",
+
+  "generic": "^(daha fazla bilgi( al)?|detayli bilgi( al)?|bilgi al|devamini oku|incele|hemen incele|kesfet|buraya tiklayin|tiklayin|detaylar|learn more|read more|find out more|more info|click here|details|explore|mehr erfahren|weiterlesen|hier klicken)$",
+
+  "cta": [
+    {
+      "match": "^(fiyatlari gor|fiyatlari incele|paketleri gor|planlari gor|see pricing|view pricing|see plans|preise ansehen)$",
+      "href": "/fiyatlandirma"
+    },
+    {
+      "match": "^(iletisime gec|bize ulasin|teklif al|demo talep et|contact us|get in touch|request a demo|kontakt aufnehmen|demo anfragen)$",
+      "href": "/iletisim"
+    },
+    {
+      "match": "^(ucretsiz dene|hemen basla|try it free|start free trial|get started|kostenlos testen)$",
+      "href": "/fiyatlandirma"
+    }
+  ],
+
+  "anchors": [
+    {
+      "match": "^(?!.*(adim|kurulum|entegrasyon|rehber|nasil)).*(<urun ana terimi 1>|<urun ana terimi 1 esanlamli>)",
+      "href": "/<pillar-sayfa>",
+      "always": true
+    },
+    {
+      "match": "restoran\\S*( \\S+)? (stok|envanter)",
+      "href": "/sektorler/restoran"
+    },
+    {
+      "match": "eczane\\S*( \\S+)? (stok|fatura)",
+      "href": "/sektorler/eczane"
+    },
+    {
+      "match": "stok (takibi|takip programi|yonetimi|sayimi)|envanter (takibi|yonetimi)",
+      "href": "/cozumler/stok-takibi",
+      "always": true
+    },
+    {
+      "match": "^(?!.*(schritt|leitfaden|anleitung|einricht|integrat|setup)).*(lagerverwaltung|bestandsverwaltung)",
+      "href": "/cozumler/stok-takibi",
+      "always": true
+    },
+    {
+      "match": "^(?!.*(template|example|sample)).*\\binventory (management|tracking)",
+      "href": "/cozumler/stok-takibi",
+      "always": true
+    },
+    {
+      "match": "^(?!.*(adim|kurulum|nasil)).*(e-?fatura (programi|yazilimi|sistemi)|elektronik fatura)",
+      "href": "/cozumler/e-fatura",
+      "always": true
+    },
+    {
+      "match": "<rehber-terimi> (nedir|ucretli mi|nasil calisir)",
+      "href": "/rehber/<rehber-slug>"
+    },
+    {
+      "match": "<genis ozellik terimi, orn. raporlama>",
+      "href": "/urun/<ozellik-sayfasi>"
+    },
+    {
+      "match": "<ucretsiz arac terimi, orn. kdv hesapla>",
+      "href": "/araclar/<arac-slug>"
+    }
+  ],
+
+  "weak": ["/about", "/privacy", "/terms", "/consent", "/refund-policy", "/sales"],
+
+  "movedPages": {
+    "/contact": "/iletisim",
+    "/pricing": "/fiyatlandirma",
+    "/faq": "/sss",
+    "/<eski-sayfa>": "/<yeni-sayfa>"
+  },
+
+  "deadExternal": [
+    "^https?://([a-z0-9-]+\\.)*<artik-acilmayan-alan-adi>\\.gov\\.tr(/|$)",
+    "^https?://(www\\.)?<kapanan-site>\\.com/<olu-belge>\\.pdf"
+  ]
+}

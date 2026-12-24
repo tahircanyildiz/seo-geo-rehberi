@@ -1,0 +1,136 @@
+/**
+ * sitemap.ts: çok dilli site haritası (/sitemap.xml).
+ *
+ * NE İŞE YARAR
+ *   Sitenin bütün sayfalarını, var oldukları her dilde ve hreflang alternatifleriyle listeler; CMS'teki blog
+ *   yazılarını dil başına ekler. Saatte bir yeniden üretilir (revalidate 3600), yeni yazılar ayrıca /feed.xml ve
+ *   IndexNow ile duyurulur.
+ *
+ * NEREYE KONUR
+ *   app/sitemap.ts
+ *   Bağımlılıklar: lib/i18n.ts (page-metadata.ts.ornek), lib/site.ts (site.ts.ornek),
+ *   lib/content/blog-redirects.json (blog-redirects.json.ornek).
+ *
+ * KURALLAR
+ *   - Her sayfa yalnız localesFor()'un döndürdüğü dillerde listelenir. Var olmayan dil sürümü (308'e giden adres)
+ *     site haritasına girmez; hreflang ile site haritası aynı cevabı verir.
+ *   - <priority> ve <changefreq> yazılmaz: Google ikisini de yok sayar, her adreste aynı değer gürültüdür.
+ *   - lastModified yalnız metni gerçekten değişen sayfada, o günün tarihiyle verilir (sahte tazelik yok). Yasal
+ *     metinlerde ve liste sayfalarında boş bırakılır; blog listesi en yeni yazının tarihini alır.
+ *   - CMS kapalıyken site haritasının tamamı düşmez: blog girişleri try/catch ile boş liste döner.
+ *   - Birleştirilen/yönlendirilen yazılar (blog-redirects.json) ve gizlenen yazılar listeye girmez.
+ *   - Latin olmayan slug'lar (Arapça vb.) encodeURI ile yüzde kodlanır.
+ *   - noindex sayfa (örnek: henüz yazısı olmayan bir dilin blog listesi) site haritasına konmaz.
+ */
+
+import type { MetadataRoute } from "next"
+import { DEFAULT_LOCALE, LOCALES, absoluteUrl, localesFor, localizePath, type Locale } from "@/lib/i18n"
+import { SITE } from "@/lib/site"
+import BLOG_REDIRECTS from "@/lib/content/blog-redirects.json"
+
+export const revalidate = 3600
+
+/** İç (varsayılan dil) yollar. Yeni sayfa açınca buraya eklenir; dilleri localesFor belirler. */
+const PAGES: string[] = [
+  "/",
+  "/urun",
+  "/fiyatlandirma",
+  "/sss",
+  "/iletisim",
+  "/guvenlik",
+  "/cozumler/e-fatura",
+  "/cozumler/stok-takibi",
+  "/rehber/yerel-terim-nedir",
+  "/araclar",
+  "/araclar/ornek-hesaplayici",
+  "/about",
+  "/blog",
+  "/privacy",
+  "/terms",
+]
+
+/**
+ * Metni en son değişen gün (ISO). Sayfada "Son güncelleme" de buradan okunur; metin değişince tarih güncellenir.
+ * Aşağıdaki tarihler örnektir; kendi sayfalarınızın gerçek değişiklik tarihlerini yazın.
+ */
+const PAGE_UPDATED: Record<string, string> = {
+  "/": "2026-03-10",
+  "/fiyatlandirma": "2026-03-02",
+  "/cozumler/e-fatura": "2026-02-20",
+}
+/** PAGE_UPDATED'da olmayan içerik sayfalarının ortak tarihi (sitenin son genel içerik güncellemesi). */
+const CONTENT_UPDATED = "2026-01-15"
+
+/** lastModified yazılmayanlar. */
+const NO_LASTMOD = new Set(["/privacy", "/terms", "/blog"])
+
+/** "_" ile başlayan anahtarlar açıklamadır, yönlendirme değildir. */
+const REDIRECTED_SLUGS = new Set(Object.keys(BLOG_REDIRECTS as Record<string, string>).filter((key) => !key.startsWith("_")))
+
+/** Listelerden ve site haritasından gizlenen yazılar (yanlış iddialı, taslak kalmış vb.). */
+const HIDDEN_SLUGS = new Set<string>([])
+
+type BlogEntry = { slug: string; lastModified?: string }
+
+/**
+ * CMS'teki yazılar, dil başına. Kendi CMS istemcinizle örnek:
+ *   import { cms } from "@/lib/blog"
+ *   const posts = await cms.listPosts({ locale, status: "published" })
+ *   return posts.map((post) => ({ slug: post.slug, lastModified: post.contentUpdatedAt ?? post.publishedAt }))
+ * lastModified için yalnız içerik değişince ilerleyen tarihi kullanın (görsel ya da meta düzeltmesi tazelik sayılmaz).
+ * Burada CMS bağımsız kalsın diye boş dönüyor; kendi istemcinizle doldurun.
+ */
+async function fetchBlogEntries(locale: Locale): Promise<BlogEntry[]> {
+  void locale
+  return []
+}
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const url = (path: string, locale: Locale) => absoluteUrl(SITE.url, path, locale)
+
+  const pages: MetadataRoute.Sitemap = PAGES.flatMap((path) =>
+    localesFor(path).map((locale) => ({
+      url: url(path, locale),
+      ...(NO_LASTMOD.has(path) ? {} : { lastModified: PAGE_UPDATED[path] ?? CONTENT_UPDATED }),
+      alternates: {
+        languages: {
+          ...Object.fromEntries(localesFor(path).map((l) => [l, url(path, l)])),
+          "x-default": url(path, DEFAULT_LOCALE),
+        },
+      },
+    })),
+  )
+
+  // Bir CMS kesintisi site haritasının tamamını düşürmesin.
+  const perLocale = await Promise.all(
+    LOCALES.map((locale) =>
+      fetchBlogEntries(locale)
+        .then((entries) => ({ locale, entries }))
+        .catch((error) => {
+          console.error(`Sitemap: ${locale} blog yazıları okunamadı`, error)
+          return { locale, entries: [] as BlogEntry[] }
+        }),
+    ),
+  )
+
+  const posts: MetadataRoute.Sitemap = perLocale.flatMap(({ locale, entries }) =>
+    entries
+      .filter((entry) => !REDIRECTED_SLUGS.has(entry.slug) && !HIDDEN_SLUGS.has(entry.slug))
+      .map((entry) => ({
+        url: encodeURI(`${SITE.url}${localizePath("/blog", locale)}/${entry.slug}`),
+        ...(entry.lastModified ? { lastModified: entry.lastModified } : {}),
+      })),
+  )
+
+  // Blog listesi, en yeni yazı değişince değişmiş sayılır.
+  const newest = perLocale
+    .find((group) => group.locale === DEFAULT_LOCALE)
+    ?.entries.map((entry) => entry.lastModified)
+    .filter((date): date is string => Boolean(date))
+    .sort()
+    .at(-1)
+  const blogUrl = url("/blog", DEFAULT_LOCALE)
+  const withBlogDate = pages.map((entry) => (newest && entry.url === blogUrl ? { ...entry, lastModified: newest } : entry))
+
+  return [...withBlogDate, ...posts]
+}

@@ -1,0 +1,31 @@
+{
+  "aciklama": "Örnek görsel planı: betikler/gemini-gorsel.mjs --plan bu-dosya.json --cikti-kok <dalga-klasoru> ile kullanılır. Her satır bir görsel. Çıktı yolu: <cikti-kok>/<slug>/images/<ad><ek>.webp (+ .png, logolu ise -logosuz.png). 'kisiler' sahnede ana kişi olacak etiketlerdir; her etiketin referans yüz dosyası komut satırında --yuz \"etiket=dosya\" ile verilir (dosya yolları bu dosyaya yazılmaz). 'kisiler' boşsa kişisiz sahne ya da tanınmayan kişiler üretilir. 'logo' logonun yerleşimini anlatan İngilizce ifadedir; null ise logo eklenmez. 'istem' İngilizce sahne tarifidir: logonun konacağı nesne sahnede açıkça geçmelidir. Stil (gerçekçi editoryal fotoğraf, yazısız, markasız, ekranlar okunmaz) betik tarafından eklenir. 'varsayilan' içindeki değerler satırda verilmezse kullanılır; komut satırı bayrakları bunların da önüne geçer.",
+  "varsayilan": {
+    "boyut": "1600x900",
+    "oran": "16:9",
+    "ortam": "a contemporary Turkish small-business or office setting"
+  },
+  "gorseller": [
+    {
+      "slug": "teknik-servis-randevu-takibi",
+      "ad": "teknik-servis-randevu-takibi-kapak",
+      "kisiler": ["the man"],
+      "istem": "The man, a service technician in a small appliance repair shop, stands behind the counter writing a repair ticket on a clipboard while a customer's coffee machine sits on the counter. A white ceramic coffee mug stands on the counter near his hand. Shelves with spare parts in the softly blurred background.",
+      "logo": "printed small on the white coffee mug on the counter"
+    },
+    {
+      "slug": "teknik-servis-randevu-takibi",
+      "ad": "teknik-servis-randevu-takibi-1",
+      "kisiler": ["the woman"],
+      "istem": "The woman, the shop's office manager, sits at a small desk in the back office checking the day's service appointments in a paper planner, a smartphone lying face down next to the planner showing its back case. Window light from the side.",
+      "logo": "as a small sticker on the back of the smartphone case"
+    },
+    {
+      "slug": "teknik-servis-randevu-takibi",
+      "ad": "teknik-servis-randevu-takibi-2",
+      "kisiler": ["the man", "the woman"],
+      "istem": "The man and the woman talk at the shop counter, reviewing a printed list of pending repairs together; a closed notebook lies on the counter between them. Two tagged devices waiting for pickup are on a shelf behind them, out of focus.",
+      "logo": null
+    }
+  ]
+}

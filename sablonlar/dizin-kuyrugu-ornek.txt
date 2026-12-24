@@ -1,0 +1,25 @@
+# Dizin isteği kuyruğu: ornek.com
+# Kullanım: 07-dizine-ekleme-ve-tarama.md, bölüm 7.8. Betik: betikler/dizin-kuyrugu-guncelle.py
+#
+# Kurallar:
+# - Satır başına bir adres. Sıra önemli: en üstteki ilk gönderilir.
+# - Öncelik: 1) "URL Google tarafından bilinmiyor"  2) "Keşfedildi - şu anda dizine eklenmiş değil"
+#            3) ticari ürün / şablon sayfaları      4) "Tarandı - şu anda dizine eklenmiş değil" ticari sayfa ve yazılar
+# - Haber ve araştırma yazıları, birleştirilip 308 verilen adresler kuyruğa girmez.
+# - Günlük kota yaklaşık 10-12 istek, 24 saatlik KAYAN pencere: istekleri her gün AYNI SAATTE gönderin.
+# - Göndermeden önce adresi denetleyin; zaten dizindeyse istek göndermeyin (denetim kotayı harcamaz).
+# - '#' ile başlayan satırlar nottur; betik korur. Tarihli not düşün, örneğin:
+# YYYY-AA-GG SS:DD: kota ilk istekte doluydu (önceki günün istekleri akşamdı). Günlük saat akşama alındı.
+#
+# --- 1) Google'ın bilmediği yeni adresler (yayın dalgası, <TARİH>) ---
+https://ornek.com/blog/ornek-yeni-yazi-1
+https://ornek.com/blog/ornek-yeni-yazi-2
+https://ornek.com/en/blog/example-new-post
+# --- 2) Keşfedildi, taranmadı ---
+https://ornek.com/kaynaklar/ornek-rehber
+# --- 3) Ticari ürün ve şablon sayfaları ---
+https://ornek.com/ozellikler/ornek-ozellik
+https://ornek.com/sablonlar/ornek-sablon
+# --- 4) Tarandı, dizine eklenmedi (iyileştirmesi yapılmış ticari yazılar) ---
+https://ornek.com/blog/ornek-ticari-yazi
+https://ornek.com/cozum/ornek-cozum

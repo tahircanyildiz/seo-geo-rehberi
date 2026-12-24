@@ -1,0 +1,87 @@
+/**
+ * robots.ts: robots.txt'yi üreten rota.
+ *
+ * NE İŞE YARAR
+ *   Arama motorlarına ve yapay zekâ botlarına hangi adreslerin taranabileceğini söyler, site haritasının yerini
+ *   bildirir. Yapay zekâ botları tek tek ve açıkça yazılır: "izin verildi" kararı kayıt altında olsun ve bir CDN'in
+ *   (Cloudflare vb.) eklediği yönetilen robots.txt bloğuyla çelişki hemen görünsün.
+ *
+ * NEREYE KONUR
+ *   app/robots.txt/route.ts
+ *   Neden app/robots.ts değil: Next'in MetadataRoute.Robots tipi yorum satırı ve standart dışı satır yazamaz.
+ *   Content-Signal politikasını yorum olarak tutmak için düz metin rota kullanılır. Yorum satırına ihtiyacınız
+ *   yoksa dosyanın sonundaki app/robots.ts sürümünü kullanabilirsiniz (ikisinden yalnız biri bulunabilir).
+ *   Proxy/middleware kullanıyorsanız matcher'ı robots.txt'yi dışarıda bırakmalı (dil yönlendirmesine girmesin).
+ *
+ * BU ŞABLONDAKİ VARSAYILAN KARARLAR
+ *   - Eğitim botlarına da izin verilir (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended): siteyi öğrenmiş
+ *     modeller markayı arama yapmadan da anabilir. Bu bir iş kararıdır; izin vermeyecekseniz ilgili botlar için
+ *     "Disallow: /" yazın ve CDN ayarını da aynı yöne çekin.
+ *   - Content-Signal yönerge olarak DEĞİL yorum olarak yazılır: robots.txt standardında (RFC 9309) yok, Semrush gibi
+ *     denetim araçları bu satırları biçim hatası sayabilir. Bütün sinyaller "yes" olduğunda yazmamakla aynı anlama gelir.
+ *   - force-static KULLANILMAZ: yanıt s-maxage=31536000 ile çıkabilir ve CDN eski dosyayı bir yıl tutar.
+ *     revalidate = 3600 ile saatlik yenilenir. Bir kez yanlış önbelleğe girdiyse CDN'de elle temizlenir (purge).
+ *
+ * CDN NOTU (Cloudflare)
+ *   Cloudflare'in "Managed robots.txt" özelliği açıksa dosyanın başına kendi bloğunu ekler (eğitim botlarına Disallow
+ *   ve Content-Signal: ai-train=no). Bu dosyadaki izinlerle çelişir. İzin verilecekse: Security > Bots altında yapay
+ *   zekâ botu politikası "izin ver" yapılır ve yönetilen robots.txt kapatılır. Doğrulama: rehberdeki curl döngüsü.
+ */
+
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://<ALAN_ADI>").replace(/\/$/, "")
+
+/** Arama, cevap motoru ve kullanıcı adına sayfa açan botlar (eğitim, arama dizini ve anlık getirme ayrı kimliklerdir). */
+const AI_BOTS = [
+  "GPTBot", // OpenAI eğitim
+  "OAI-SearchBot", // ChatGPT arama dizini
+  "ChatGPT-User", // kullanıcı ChatGPT'de bir sayfayı açtırınca
+  "PerplexityBot",
+  "Perplexity-User",
+  "ClaudeBot", // Anthropic eğitim
+  "Claude-SearchBot",
+  "Claude-User",
+  "Google-Extended", // Gemini / Vertex eğitimi (Googlebot'tan ayrı bir izin bayrağı)
+  "Applebot-Extended", // Apple yapay zekâ eğitimi (Applebot'tan ayrı)
+]
+
+/** Taranmaması gereken yollar. Sayfa gizlemek için robots.txt değil noindex kullanılır (engellenen sayfanın noindex'i okunamaz). */
+const DISALLOW = ["/api/"]
+
+const BODY = [
+  "# Content signals: search=yes, ai-input=yes, ai-train=yes",
+  "User-Agent: *",
+  "Allow: /",
+  ...DISALLOW.map((path) => `Disallow: ${path}`),
+  "",
+  ...AI_BOTS.map((bot) => `User-Agent: ${bot}`),
+  "Allow: /",
+  ...DISALLOW.map((path) => `Disallow: ${path}`),
+  "",
+  `Sitemap: ${SITE_URL}/sitemap.xml`,
+  "",
+].join("\n")
+
+// llms.txt ve site haritası gibi saatlik yenilenir.
+export const revalidate = 3600
+
+export function GET() {
+  return new Response(BODY, { headers: { "Content-Type": "text/plain; charset=utf-8" } })
+}
+
+/*
+ * ── Alternatif: app/robots.ts (yorum satırı gerekmiyorsa) ──────────────────────────────────────────────────────
+ *
+ * import type { MetadataRoute } from "next"
+ * export const revalidate = 3600
+ * export default function robots(): MetadataRoute.Robots {
+ *   return {
+ *     rules: [
+ *       { userAgent: "*", allow: "/", disallow: ["/api/"] },
+ *       { userAgent: ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Perplexity-User", "ClaudeBot",
+ *                     "Claude-SearchBot", "Claude-User", "Google-Extended", "Applebot-Extended"],
+ *         allow: "/", disallow: ["/api/"] },
+ *     ],
+ *     sitemap: "https://<ALAN_ADI>/sitemap.xml",
+ *   }
+ * }
+ */

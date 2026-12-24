@@ -1,0 +1,381 @@
+/**
+ * json-ld.tsx: yapılandırılmış veri (schema.org JSON-LD) bileşenleri.
+ *
+ * NE İŞE YARAR
+ *   Organization, WebSite, BreadcrumbList, FAQPage, Service (ürün + paket fiyatları), Article ve WebPage
+ *   düğümlerini sayfanın gösterdiği metinden üretir. Sunucuda HTML'e yazılır; tarayıcılar script çalıştırmadan okur.
+ *
+ * NEREYE KONUR
+ *   components/seo/json-ld.tsx
+ *   Bağımlılıklar: lib/site.ts (site.ts.ornek), lib/i18n.ts (page-metadata.ts.ornek).
+ *
+ * KURALLAR (sık yapılan hatalardan çıkarıldı)
+ *   1. Sayfada görünmeyen bir şey şemaya yazılmaz. SSS şeması sayfadaki soruları KELİMESİ KELİMESİNE taşır.
+ *   2. SAHTE PUAN YOK. aggregateRating / review yalnız gerçek, sitede görünen, yıldızlı kullanıcı yorumları varsa
+ *      eklenir. Kendi kendine verilen puan Google kurallarına aykırıdır.
+ *   3. Puan ve teklif (offers) yoksa ürünü SoftwareApplication / WebApplication / MobileApplication olarak işaretleme:
+ *      Google'ın yazılım sonucu offers ile birlikte puan (aggregateRating ya da review) ister; eksikse düğüm "geçersiz"
+ *      sayılır (denetim araçları her sayfayı ayrı sayar).
+ *      Ürün Service olarak yazılır, yazılım olduğu additionalType ile söylenir.
+ *   4. Şirketin tam düğümü yalnız ana sayfa, Hakkımızda ve İletişim'de. Diğer sayfalarda aynı @id ile yalnız ad,
+ *      url ve logo durur; publisher/provider/worksFor referansları yine çözülür, her sayfada birkaç KB tasarruf edilir.
+ *   5. Ürünün tam düğümü (türü ve teklifleriyle) ana sayfada; diğer sayfalar ona TÜRSÜZ referansla bağlanır
+ *      (productRef). Türlü ama teklifsiz bir kopya her sayfada ayrı ayrı geçersiz sayılır.
+ *   6. Her kişi ve kurum tek @id taşır (blog yazarı ile ekip üyesi aynı varlık olur).
+ *   7. "<" kaçışlanır: metin script etiketini kapatamaz.
+ *   8. Önerilen: yeni sayfalarda SSS sayfada görünür metin olarak durur ama FAQPage yazılmaz (araç, karşılaştırma ve
+ *      yeni modül/çözüm/sektör sayfaları). Gerekçe: Google SSS zengin sonucunu 2023'ten beri yalnız tanınmış devlet ve
+ *      sağlık sitelerinde gösteriyor; diğer sitelerde işaretleme zengin sonuç getirmez, yalnız HTML'i büyütür. Eski
+ *      sayfalardaki FAQPage'i kaldırmak zorunlu değil. Kararı kendi sitenizde verin ve gerekçesini buraya yazın.
+ *
+ * SİTE GENELİ DÜĞÜM NASIL BASILIR
+ *   App Router'da layout sayfanın yolunu bilmez; "tam düğüm hangi sayfada" kararı için yol gerekir. Bir çözüm:
+ *   küçük bir istemci bileşeni yolu okur ve aynı JSON'u basar (sunucu yine HTML'e yazar; RSC verisine yalnız dil
+ *   gider, grafik ikinci kez gönderilmez):
+ *
+ *     // components/seo/site-json-ld.tsx
+ *     "use client"
+ *     import { usePathname } from "next/navigation"
+ *     import { parseVisiblePath, type Locale } from "@/lib/i18n"
+ *     import { JsonLd, siteGraph } from "./json-ld"
+ *     const FULL = new Set(["/", "/about", "/iletisim"])
+ *     export function SiteJsonLd({ locale }: { locale: Locale }) {
+ *       const { internal } = parseVisiblePath(usePathname() ?? "/")
+ *       return <JsonLd data={siteGraph(locale, FULL.has(internal.replace(/\/$/, "") || "/"))} />
+ *     }
+ *
+ *   ve app/[locale]/layout.tsx içinde: <SiteJsonLd locale={locale} />
+ *   (Bu dosyadaki bileşenler sunucu ya da istemci bileşeninden çağrılabilir; hook kullanmazlar.)
+ *
+ * DOĞRULAMA
+ *   Google Rich Results Test + validator.schema.org: ana sayfa, fiyat, SSS, bir rehber, bir araç sayfası.
+ *   curl -s https://<ALAN_ADI>/ | grep -c 'application/ld+json'
+ */
+
+import { SAME_AS, SITE } from "@/lib/site"
+import { LOCALES, absoluteUrl, localizePath, ogImagePath, type Locale } from "@/lib/i18n"
+
+export const ORGANIZATION_ID = `${SITE.url}/#organization`
+export const WEBSITE_ID = `${SITE.url}/#website`
+
+/**
+ * Saat dilimli tarih: "2026-01-15" → "2026-01-15T00:00:00+03:00". Tam zaman damgası olduğu gibi geçer.
+ * Varsayılan fark Türkiye saatidir (+03:00); kendi saat diliminize göre değiştirin.
+ */
+export const withTimeZone = (date: string, offset = "+03:00") =>
+  /^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date}T00:00:00${offset}` : date
+
+/** Script etiketi. "<" kaçışlanır. */
+export function JsonLd({ data }: { data: Record<string, unknown> }) {
+  const json = JSON.stringify({ "@context": "https://schema.org", ...data }).replace(/</g, "\\u003c")
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />
+}
+
+// ── Kişiler ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const slugOf = (name: string) =>
+  name
+    .toLocaleLowerCase("tr")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ı/g, "i")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+
+/** Kişi başına tek @id: blog yazarı ile şirket çalışanı aynı varlık olur. */
+export const personId = (name: string) => `${SITE.url}/#person-${slugOf(name)}`
+
+type TeamMember = (typeof SITE.team)[number]
+
+/** CMS'teki yazar adı ekipten biriyse o kişi (yazar eşleşmesi için). */
+export const teamMember = (name: string): TeamMember | undefined => SITE.team.find((m) => slugOf(m.name) === slugOf(name))
+
+export function personNode(member: TeamMember) {
+  return {
+    "@type": "Person",
+    "@id": personId(member.name),
+    name: member.name,
+    jobTitle: member.jobTitle,
+    ...(member.linkedin ? { url: member.linkedin, sameAs: [member.linkedin] } : {}),
+    worksFor: { "@id": ORGANIZATION_ID },
+  }
+}
+
+/** Yazarı olmayan içerikte yazar olarak şirket; adı satır içinde, site grafiği olmadan da çözülsün. */
+export const ORGANIZATION_AUTHOR = { "@type": "Organization", "@id": ORGANIZATION_ID, name: SITE.name, url: SITE.url } as const
+
+// ── Şirket ve site ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Organization + WebSite. `full`: ana sayfa, Hakkımızda, İletişim; diğer sayfalarda kimlik kadar. */
+export function siteGraph(locale: Locale, full = true): Record<string, unknown> {
+  const organization = full
+    ? {
+        "@type": "Organization",
+        "@id": ORGANIZATION_ID,
+        name: SITE.name,
+        alternateName: SITE.alternateNames,
+        legalName: SITE.legalName,
+        url: SITE.url,
+        logo: { "@type": "ImageObject", ...SITE.logoSquare },
+        image: [SITE.logoSquare.url, SITE.logo],
+        description: SITE.description[locale],
+        disambiguatingDescription: SITE.disambiguation[locale],
+        email: SITE.email,
+        telephone: SITE.phone.e164,
+        address: {
+          "@type": "PostalAddress",
+          streetAddress: SITE.address.street,
+          addressLocality: SITE.address.locality,
+          addressRegion: SITE.address.region,
+          addressCountry: SITE.address.country,
+        },
+        identifier: { "@type": "PropertyValue", ...SITE.registryId },
+        parentOrganization: { "@type": "Organization", name: SITE.parentName, url: SITE.parent.url, sameAs: [SITE.parent.linkedin] },
+        founder: SITE.team.filter((m) => m.founder).map((m) => ({ "@id": personId(m.name) })),
+        employee: SITE.team.map((m) => personNode(m)),
+        sameAs: SAME_AS,
+        contactPoint: [
+          { "@type": "ContactPoint", contactType: "sales", telephone: SITE.phone.e164, email: SITE.email, availableLanguage: ["tr", "en"] },
+        ],
+      }
+    : { "@type": "Organization", "@id": ORGANIZATION_ID, name: SITE.name, url: SITE.url, logo: { "@type": "ImageObject", ...SITE.logoSquare } }
+  return {
+    "@graph": [
+      organization,
+      {
+        "@type": "WebSite",
+        "@id": WEBSITE_ID,
+        name: SITE.name,
+        alternateName: SITE.alternateNames,
+        url: SITE.url,
+        inLanguage: [...LOCALES],
+        publisher: { "@id": ORGANIZATION_ID },
+      },
+    ],
+  }
+}
+
+// ── Ürün (Service + teklifler) ───────────────────────────────────────────────────────────────────────────────────
+
+/** Ürün düğümünün @id'si; her dilin kendi düğümü var (kendi adresi, para birimi ve teklifleriyle). */
+export const productId = (locale: Locale) => {
+  const home = absoluteUrl(SITE.url, "/", locale)
+  return home === SITE.url ? `${SITE.url}/#product` : `${home}#product`
+}
+
+/** Ürünün tam düğümünü taşımayan sayfalar için türsüz referans (bkz. kural 5). */
+export const productRef = (locale: Locale) => ({ "@id": productId(locale), name: SITE.name, url: absoluteUrl(SITE.url, "/", locale) })
+
+export type PlanOffer = {
+  name: string
+  description?: string
+  /** "1299.00" gibi; virgül değil nokta. */
+  price: string
+  currency: "TRY" | "USD" | "EUR"
+  /** Aylık abonelik ise true: UnitPriceSpecification MON yazılır. */
+  monthly?: boolean
+  vatIncluded?: boolean
+}
+
+/**
+ * Ürün: Service, ek türü SoftwareApplication. Teklifler fiyat sayfasındaki paketlerle aynı kaynaktan gelir
+ * (ör. ürün API'sinden okunan paketler, rehberin 04 bölüm 22'si); sayfada görünmeyen fiyat yazılmaz.
+ */
+export function productNode(locale: Locale, offers: PlanOffer[], trial?: { name: string; currency: PlanOffer["currency"] }) {
+  const offerUrl = absoluteUrl(SITE.url, "/fiyatlandirma", locale)
+  return {
+    "@type": "Service",
+    additionalType: "https://schema.org/SoftwareApplication",
+    "@id": productId(locale),
+    name: SITE.name,
+    url: absoluteUrl(SITE.url, "/", locale),
+    description: SITE.description[locale],
+    category: "BusinessApplication",
+    provider: { "@id": ORGANIZATION_ID },
+    offers: [
+      ...(trial ? [{ "@type": "Offer", name: trial.name, price: "0", priceCurrency: trial.currency, url: offerUrl, availability: "https://schema.org/InStock" }] : []),
+      ...offers.map((plan) => ({
+        "@type": "Offer",
+        name: plan.name,
+        ...(plan.description ? { description: plan.description } : {}),
+        price: plan.price,
+        priceCurrency: plan.currency,
+        url: offerUrl,
+        availability: "https://schema.org/InStock",
+        ...(plan.monthly
+          ? {
+              priceSpecification: {
+                "@type": "UnitPriceSpecification",
+                price: plan.price,
+                priceCurrency: plan.currency,
+                referenceQuantity: { "@type": "QuantitativeValue", value: 1, unitCode: "MON" },
+                valueAddedTaxIncluded: plan.vatIncluded ?? false,
+              },
+            }
+          : {}),
+      })),
+    ],
+  }
+}
+
+/** Ana sayfa ve fiyat sayfası: aynı @id'li ürün düğümü (Google tek ürün görür). */
+export function ProductJsonLd({ locale, offers, trial }: { locale: Locale; offers: PlanOffer[]; trial?: { name: string; currency: PlanOffer["currency"] } }) {
+  return <JsonLd data={{ "@graph": [productNode(locale, offers, trial)] }} />
+}
+
+// ── Sayfa düzeyi ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+type Crumb = { path: string; name: Partial<Record<Locale, string>> }
+
+const HOME_NAME: Record<Locale, string> = { tr: "Ana sayfa", en: "Home", de: "Startseite" }
+
+/** "Ana sayfa › Ürün". `parents`: aradaki seviyeler; yalnız gerçekten var olan liste sayfaları yazılır. */
+export function BreadcrumbJsonLd({ locale, path, name, parents = [] }: Crumb & { locale: Locale; parents?: readonly Crumb[] }) {
+  const trail: Crumb[] = [{ path: "/", name: HOME_NAME }, ...parents, { path, name }]
+  return (
+    <JsonLd
+      data={{
+        "@type": "BreadcrumbList",
+        itemListElement: trail.map((crumb, index) => ({
+          "@type": "ListItem",
+          position: index + 1,
+          name: crumb.name[locale] ?? crumb.name.tr ?? "",
+          item: absoluteUrl(SITE.url, crumb.path, locale),
+        })),
+      }}
+    />
+  )
+}
+
+/** Sayfada görünen sorular, kelimesi kelimesine. Cevaplar düz metin (HTML'siz). */
+export function FaqJsonLd({ items }: { items: readonly { q: string; a: string }[] }) {
+  return (
+    <JsonLd
+      data={{
+        "@type": "FAQPage",
+        mainEntity: items.map((item) => ({ "@type": "Question", name: item.q, acceptedAnswer: { "@type": "Answer", text: item.a } })),
+      }}
+    />
+  )
+}
+
+/** Editoryal sayfa (rehber, karşılaştırma): başlık, tarihler, yazar ve yayıncı olarak şirket. */
+export function ArticleJsonLd({
+  path,
+  headline,
+  description,
+  published,
+  modified,
+  locale,
+}: {
+  path: string
+  headline: string
+  description: string
+  published: string
+  modified: string
+  locale: Locale
+}) {
+  const url = absoluteUrl(SITE.url, path, locale)
+  return (
+    <JsonLd
+      data={{
+        "@type": "Article",
+        headline,
+        description,
+        url,
+        mainEntityOfPage: url,
+        inLanguage: locale,
+        datePublished: withTimeZone(published),
+        dateModified: withTimeZone(modified),
+        image: `${SITE.url}${ogImagePath(headline, locale)}`,
+        author: ORGANIZATION_AUTHOR,
+        publisher: { "@id": ORGANIZATION_ID },
+      }}
+    />
+  )
+}
+
+/** Makale ya da liste olmayan sayfa: Hakkımızda, İletişim, araç merkezi, vaka sayfası. `about`: sayfanın konusu. */
+export function WebPageJsonLd({
+  type = "WebPage",
+  path,
+  name,
+  description,
+  locale,
+  about,
+}: {
+  type?: "WebPage" | "AboutPage" | "ContactPage" | "CollectionPage"
+  path: string
+  name: string
+  description: string
+  locale: Locale
+  about?: Record<string, unknown>
+}) {
+  const url = `${SITE.url}${localizePath(path, locale)}`
+  return (
+    <JsonLd
+      data={{
+        "@type": type,
+        "@id": `${url}#webpage`,
+        url,
+        name,
+        description,
+        inLanguage: locale,
+        isPartOf: { "@id": WEBSITE_ID },
+        publisher: { "@id": ORGANIZATION_ID },
+        ...(about ? { about } : {}),
+      }}
+    />
+  )
+}
+
+/**
+ * Ücretsiz araç sayfası: sayfa WebPage, aracın kendisi mainEntity olarak Service (ek tür WebApplication).
+ * WebApplication olarak yazılırsa puan/yorum ister ve geçersiz sayılır (kural 3).
+ */
+export function ToolPageJsonLd({
+  path,
+  name,
+  description,
+  locale,
+  category,
+  datePublished,
+  dateModified,
+}: {
+  path: string
+  name: string
+  description: string
+  locale: Locale
+  category: string
+  datePublished?: string
+  dateModified?: string
+}) {
+  const url = absoluteUrl(SITE.url, path, locale)
+  return (
+    <JsonLd
+      data={{
+        "@type": "WebPage",
+        "@id": `${url}#webpage`,
+        url,
+        name,
+        description,
+        inLanguage: locale,
+        isAccessibleForFree: true,
+        ...(datePublished ? { datePublished: withTimeZone(datePublished) } : {}),
+        ...(dateModified ? { dateModified: withTimeZone(dateModified) } : {}),
+        isPartOf: { "@id": WEBSITE_ID },
+        publisher: { "@id": ORGANIZATION_ID },
+        mainEntity: {
+          "@type": "Service",
+          additionalType: "https://schema.org/WebApplication",
+          name,
+          description,
+          url,
+          category,
+          provider: { "@id": ORGANIZATION_ID },
+          offers: { "@type": "Offer", price: "0", priceCurrency: "TRY" },
+        },
+      }}
+    />
+  )
+}

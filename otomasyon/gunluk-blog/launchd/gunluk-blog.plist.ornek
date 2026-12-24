@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- kur.sh <site> --zamanlayici-kur bu dosyayı __...__ yer tutucularını doldurarak ~/Library/LaunchAgents'a kopyalar. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>__ETIKET__</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/bash</string><string>__RUN__</string><string>--zamanlayici</string>
+  </array>
+  <!-- Mac açıldığında, her 30 dakikada bir ve her gün yayın saatinde kısa kontrol: saati gelen onaylı yazı
+       yayınlanır, sıradaki gün için taslak gerekiyorsa üretilir. Mac yayın saatinde kapalıysa açılınca yayınlanır. -->
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>1800</integer>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>__SAAT__</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>__KAYITLAR__/launchd.log</string>
+  <key>StandardErrorPath</key><string>__KAYITLAR__/launchd.log</string>
+</dict></plist>

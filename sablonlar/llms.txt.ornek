@@ -1,0 +1,87 @@
+<!--
+llms.txt.ornek: yapay zekâ asistanları için sitenin düz özeti (https://llmstxt.org).
+
+NE İŞE YARAR
+  ChatGPT, Claude, Perplexity gibi asistanlar ve ajanlar siteyi okurken tek dosyada: şirket kimdir, ne satar, hangi
+  sayfa neyi anlatır, fiyatlar, sık sorulan sorular ve iletişim. Google arama sıralamasında kullanılmaz; asistan ve
+  ajan okuması için yazılır. Markdown'dır: "# Ad", "> özet", "## Bölüm", "- [bağlantı](adres): açıklama".
+
+NEREYE KONUR
+  İki yol var:
+  A) Statik: bu dosyayı doldurup public/llms.txt olarak koyun (bu yorum bloğunu SİLİN).
+  B) Dinamik (önerilen): app/llms.txt/route.ts. Fiyatlar ve şirket bilgisi koddaki tek kaynaklardan
+     (lib/site.ts, fiyat paketleri, karşılaştırma verisi) okunur; ürün tarafında fiyat değişince dosya da değişir.
+
+       import { SITE } from "@/lib/site"
+       export const revalidate = 3600
+       export async function GET() {
+         const body = [intro(SITE), await pricingSection(), QA, contact(SITE)].join("\n\n") + "\n"
+         return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } })
+       }
+
+     Fiyat değişikliği kancası (/api/pricing/refresh) revalidatePath("/llms.txt") ile dosyayı hemen yeniler.
+     Proxy/middleware matcher'ı .txt'yi dil yönlendirmesine sokmamalı.
+
+YAZIM KURALLARI
+  - Yalnız sitede zaten yayında olan, doğrulanmış iddialar. Sertifika, uptime, sunucu konumu, yapay zekâ sağlayıcı
+    adı gibi şirketin onaylamadığı şeyler yazılmaz (güvenlik sayfası kuralları geçerli).
+  - "Sık sorulanlar" bölümü insanların asistanlara sorduğu soruların BİREBİR metniyle yazılır; her cevap bir sayfaya
+    bağlanır. Sorular haftalık yapay zekâ görünürlük ölçümündeki soru listesinden gelir.
+  - Ana dil + İngilizce: başlıklar "Ürün / Product" gibi iki dilli, her satırda varsa "([EN](...))" bağlantısı.
+  - Rakiplerden söz edilecekse yalnız kendi sitelerindeki bilgiyle, olumsuz iddia olmadan.
+  - Adı karışan markalar için "Ad" satırında ayırt edici cümle (lib/site.ts disambiguation).
+  - Müşteri adı ve sonuç rakamı yalnız müşterinin yazılı onayıyla ve sitede yayında ise.
+-->
+# <MARKA>
+
+> <MARKA>, <ÜRÜNÜN NE YAPTIĞI, KİME, HANGİ KANALLARDA: lib/site.ts description ile aynı 1-2 cümle>. (English: <MARKA> is <ONE SENTENCE IN ENGLISH>.)
+
+## Ürün / Product
+
+- [Ana sayfa](https://<ALAN_ADI>/): ürüne genel bakış, fiyatlar, SSS
+- [<ANA KATEGORİ SAYFASI>](https://<ALAN_ADI>/<pillar-slug>): nedir, nasıl çalışır, kimler için, fiyat ([EN](https://<ALAN_ADI>/en/<pillar-slug-en>))
+- [<ÇÖZÜM 1>](https://<ALAN_ADI>/cozumler/<slug-1>): <TEK SATIRDA NE YAPTIĞI> ([EN](https://<ALAN_ADI>/en/solutions/<slug-1-en>))
+- [<ÇÖZÜM 2>](https://<ALAN_ADI>/cozumler/<slug-2>): <TEK SATIRDA NE YAPTIĞI>
+- [<SEKTÖRLER>](https://<ALAN_ADI>/sektorler): [<sektör 1>](https://<ALAN_ADI>/sektorler/<s1>), [<sektör 2>](https://<ALAN_ADI>/sektorler/<s2>)
+- [<REHBER 1>](https://<ALAN_ADI>/rehber/<r1>): <REHBERİN CEVAPLADIĞI SORU>
+- [Karşılaştırmalar](https://<ALAN_ADI>/karsilastirma): diğer firmalar yalnız kendi sitelerindeki bilgiyle, kaynaklı ve tarihli
+- [Ücretsiz araçlar](https://<ALAN_ADI>/araclar) (kayıt gerekmez): [<araç 1>](https://<ALAN_ADI>/araclar/<a1>), [<araç 2>](https://<ALAN_ADI>/araclar/<a2>)
+- [Sıkça sorulan sorular](https://<ALAN_ADI>/sss) ([EN](https://<ALAN_ADI>/en/faq))
+- [İletişim](https://<ALAN_ADI>/iletisim) ([EN](https://<ALAN_ADI>/en/contact))
+
+## Fiyatlandırma / Pricing
+
+Fiyatlar [fiyatlandırma sayfasında](https://<ALAN_ADI>/fiyatlandirma) yayınlanır. Güncel paketler (aylık, <KDV DAHİL/HARİÇ>):
+
+- Ücretsiz deneme: <SÜRE>, <KART GEREKİR Mİ>
+- <PAKET 1>: <FİYAT> / ay. <KOTALAR: kanal adı + miktar>.
+- <PAKET 2>: <FİYAT> / ay. <KOTALAR>.
+- Kuruma özel teklif: [kurumsal sayfa](https://<ALAN_ADI>/kurumsal)
+
+## Sık sorulanlar / Questions
+
+- <ASİSTANLARA SORULAN SORU 1, BİREBİR>? <2-4 CÜMLELİK, DOĞRULANMIŞ CEVAP>. Ayrıntılar: [<SAYFA>](https://<ALAN_ADI>/<yol>)
+- <ASİSTANLARA SORULAN SORU 2>? <CEVAP>. Ayrıntılar: [<SAYFA>](https://<ALAN_ADI>/<yol>)
+- <"X'E ALTERNATİF HANGİSİ" SORUSU>? <CEVAP; rakip hakkında olumsuz iddia yok>. Karşılaştırma: [<SAYFA>](https://<ALAN_ADI>/karsilastirma/<slug>)
+
+## Güvenlik / Security
+
+<YALNIZ ONAYLI İDDİALAR: örnek "aktarımda ve depolamada şifreleme", "müşteri verisi model eğitiminde kullanılmaz">. Ayrıntılar: [Güvenlik](https://<ALAN_ADI>/guvenlik)
+
+## Entegrasyonlar / Integrations
+
+<GERÇEKTEN ÇALIŞAN BAĞLANTILAR, ADLARIYLA; "yakında" olanlar öyle yazılır>. Ayrıntılar: [Entegrasyonlar](https://<ALAN_ADI>/entegrasyonlar)
+
+## Diğer / Optional
+
+- [Blog](https://<ALAN_ADI>/blog)
+- [Hakkımızda](https://<ALAN_ADI>/about)
+- [Sitemap](https://<ALAN_ADI>/sitemap.xml)
+
+## İletişim / Contact
+
+- E-posta: <DESTEK_EPOSTASI>
+- Telefon: <TELEFON>
+- Ad: <MARKA> (<ALAN_ADI>). <lib/site.ts disambiguation cümlesi>
+- Şirket: <YASAL_UNVAN>, <ADRES>
+- LinkedIn: <URL>

@@ -1,0 +1,9 @@
+{
+  "_doc": "blog-redirects.json: başka bir sayfaya BİRLEŞTİRİLEN blog yazıları. Anahtar: eski yazının slug'ı. Değer: hedefin iç yolu (ürün sayfası, rehber ya da aynı konuda kalan en iyi yazı). next.config.mjs redirects() bu dosyadan kalıcı (308) yönlendirme üretir; /blog listesi, ana sayfa blog bölümü, /feed.xml, site haritası ve 'ilgili yazılar' bu slug'ları atlar; gövde bağlantıları da doğrudan hedefe yazılır. Yazı aynı dilde kalır: hedefin dil öneki eski yazının da önekidir ('/en/solutions/x' hedefi '/en/blog/<slug>' adresinden yönlenir; öneksiz hedef varsayılan dildeki '/blog/<slug>' adresinden). KURALLAR: 1) Zincir yok: hedef başka bir yönlendirme olamaz, hedef 200 dönmeli. 2) Hedef aynı arama niyetini karşılamalı (yamyamlık birleştirmesi; Search Console'da aynı sorguda gösterim alan iki adresten zayıf olan güçlüye). 3) Yazı CMS'te SİLİNMEZ, ARŞİVLENİR (geri alınabilir). Arşivlenmezse CMS onu kendi listelerinde göstermeye devam edebilir. 4) Hedefi başka bir yazıysa o yazı ürün sayfasının 'öne çıkan yazılar' listesine (blog-hubs.ts PINNED_POSTS) eklenir. 5) Birleştirilen yazının iyi bir bölümü varsa önce hedefe taşınır. 6) '_' ile başlayan anahtarlar açıklamadır; yükleyen kod bunları atlar.",
+  "_nereye": "lib/content/blog-redirects.json",
+
+  "<eski-yazi-1-ayni-sorguyu-hedefleyen>": "/<pillar-sayfa>",
+  "<eski-yazi-2-sektor-konulu>": "/sektorler/<sektor>",
+  "<eski-yazi-3-kurulum-anlatan>": "/blog/<kalan-en-iyi-kurulum-yazisi>",
+  "<old-english-post>": "/en/solutions/<target-solution>"
+}

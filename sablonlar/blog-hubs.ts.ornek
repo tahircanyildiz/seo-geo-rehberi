@@ -1,0 +1,151 @@
+/**
+ * blog-hubs.ts: her blog yazısını aynı ihtiyacı karşılayan ürün sayfasına bağlar (konu → ürün sayfası haritası).
+ *
+ * NE İŞE YARAR
+ *   1. Yazının altındaki "İlgili çözüm" kutusu: yazının slug'ı ve etiketlerinden konusu bulunur, kutu o ürün
+ *      sayfasına aranan kelimeyle (anchor) bağlanır. Arama motoru "bu sorguyu hangi sayfa cevaplıyor" sinyalini alır.
+ *   2. Ürün sayfalarındaki "Bu konuda blog yazıları" listesi (hubsForPost): bir yazı konusuna uyan HER ürün
+ *      sayfasında listelenir (yalnız ilk eşleşmede değil); ürün sayfası ↔ yazı iki yönlü bağlanır.
+ *   3. Yazı gövdesindeki genel bağlantılar ("Daha fazla bilgi al", "Learn more") bu sayfaya gider ve metni anchor
+ *      olur (blog-link-rules.json "generic").
+ *   4. PINNED_POSTS: bir ürün sayfasının listesinde tarih ne olursa olsun önce gösterilecek yazılar. Birleştirmeden
+ *      sonra ayakta kalan ticari yazılar ürün sayfasından bağlantı alsın, liste yalnız en yenilerle dolmasın diye.
+ *
+ * NEREYE KONUR
+ *   lib/content/blog-hubs.ts
+ *   Kullanan: blog yazı şablonu (app/[locale]/blog/[slug]/page.tsx), ürün sayfalarındaki yazı listesi bileşeni,
+ *   gövde bağlantı düzeltici (lib/blog-links.mjs).
+ *
+ * KURALLAR
+ *   - İLK EŞLEŞEN KAZANIR: dar konular önce (restoran stok takibi > genel stok takibi).
+ *   - Türkçe desenler slug biçiminde yazılır ("e-?fatura"); etiketlerdeki boşluklar tireye çevrilir.
+ *   - Aşağıdaki adresler ve metinler uydurma bir ön muhasebe SaaS'ına aittir; kendi sayfalarınızla değiştirin.
+ *   - Diğer dillerin kelimeleri `intl` desenindedir ve yalnız o dillerdeki yazılara uygulanır.
+ *   - Sayfa her dilde yoksa `locales` yazılır; diğer dillerdeki yazılar bu konuyu atlar (olmayan sayfaya bağlanmaz).
+ *   - Kutu metni (anchor + pitch) her dilde yazılır; yazının dilinde gösterilir.
+ *   - Hiçbir konuya uymayan yazı DEFAULT_HUB'a (ana kategori / pillar sayfası) bağlanır.
+ */
+
+import type { Locale } from "@/lib/i18n"
+
+export type BlogHub = {
+  /** Ürün sayfasının iç (varsayılan dil) yolu. */
+  href: string
+  /** Bağlantı metni: insanların aradığı kelimeler. */
+  anchor: string
+  /** Sayfanın ne sunduğunu anlatan tek cümle. */
+  pitch: string
+}
+
+type HubCopy = Pick<BlogHub, "anchor" | "pitch">
+
+type HubEntry = {
+  /** Varsayılan dilin kelimeleri; bütün yazılara uygulanır ("crm", "api" gibi ortak kelimeler diğer dillere de taşar). */
+  test: RegExp
+  /** Diğer dillerin kelimeleri; yalnız o dillerdeki yazılara uygulanır. */
+  intl?: RegExp
+  /** Sayfanın var olduğu diller (lib/i18n.ts localesFor ile aynı); yazılmazsa hepsi. */
+  locales?: readonly Locale[]
+  href: string
+  copy: Record<Locale, HubCopy>
+}
+
+/** Küçük harf, Türkçe/Almanca harfler sadeleştirilmiş: tek desen hem slug'a hem elle yazılmış etikete uyar. */
+const fold = (text: string) =>
+  text
+    .toLocaleLowerCase("tr")
+    .replace(/ç/g, "c")
+    .replace(/ğ/g, "g")
+    .replace(/ı/g, "i")
+    .replace(/ö/g, "o")
+    .replace(/ş/g, "s")
+    .replace(/ü/g, "u")
+    .replace(/ä/g, "a")
+    .replace(/ß/g, "ss")
+
+/** İlk eşleşen kazanır: daha dar konular önce. Slug ve etiketlere uygulanır. */
+const HUBS: HubEntry[] = [
+  // Dar konu: yalnız varsayılan dilde açılan sektör sayfası. Genel stok konusundan ÖNCE durmalı.
+  {
+    test: /restoran/,
+    locales: ["tr"],
+    href: "/sektorler/restoran",
+    copy: {
+      tr: { anchor: "Restoranlar için stok ve fatura programı", pitch: "<SAYFANIN TEK CÜMLELİK VAADİ>" },
+      en: { anchor: "Inventory and invoicing for restaurants", pitch: "<ONE-SENTENCE PROMISE>" },
+      de: { anchor: "Lager und Rechnungen für Restaurants", pitch: "<EIN SATZ>" },
+    },
+  },
+  {
+    test: /stok|envanter/,
+    intl: /inventory|stock|lager|bestand/,
+    href: "/cozumler/stok-takibi",
+    copy: {
+      tr: { anchor: "Stok takip programı", pitch: "<SAYFANIN TEK CÜMLELİK VAADİ>" },
+      en: { anchor: "Inventory tracking software", pitch: "<ONE-SENTENCE PROMISE>" },
+      de: { anchor: "Lagerverwaltungssoftware", pitch: "<EIN SATZ>" },
+    },
+  },
+  {
+    test: /e-?fatura|e-?arsiv/,
+    intl: /e-?invoic|e-?rechnung/,
+    href: "/cozumler/e-fatura",
+    copy: {
+      tr: { anchor: "E-fatura programı", pitch: "<SAYFANIN TEK CÜMLELİK VAADİ>" },
+      en: { anchor: "E-invoicing software", pitch: "<ONE-SENTENCE PROMISE>" },
+      de: { anchor: "Software für E-Rechnungen", pitch: "<EIN SATZ>" },
+    },
+  },
+]
+
+const DEFAULT_HUB: Omit<HubEntry, "test"> = {
+  href: "/<pillar-sayfa>",
+  copy: {
+    tr: { anchor: "<ANA KATEGORİ TERİMİ>", pitch: "<ÜRÜNÜN TEK CÜMLELİK ÖZETİ; deneme varsa söyleyin>" },
+    en: { anchor: "<HEAD TERM>", pitch: "<ONE-SENTENCE SUMMARY>" },
+    de: { anchor: "<HAUPTBEGRIFF>", pitch: "<EIN SATZ>" },
+  },
+}
+
+/**
+ * Varsayılan dilin etiketleri insanların yazdığı gibidir ("e fatura"), desenler slug biçimindedir ("e-?fatura"):
+ * boşluklar tireye çevrilir. Diğer dillerin etiketleri boşluklu kalır; `intl` desenleri onlara göre yazılır.
+ */
+function matchingHubs(slug: string, tags: readonly string[], locale: Locale): HubEntry[] {
+  const words = locale === "tr" ? tags.map((tag) => tag.trim().replace(/\s+/g, "-")) : tags
+  const haystack = fold([slug, ...words].join(" "))
+  return HUBS.filter(
+    ({ test, intl, locales }) =>
+      (!locales || locales.includes(locale)) && (test.test(haystack) || (locale !== "tr" && intl?.test(haystack) === true)),
+  )
+}
+
+/** Yazının "İlgili çözüm" kutusu: konusunun ürün sayfası, yazının dilinde. */
+export function hubForPost(slug: string, tags: readonly string[] = [], locale: Locale = "tr"): BlogHub {
+  const entry = matchingHubs(slug, tags, locale)[0] ?? DEFAULT_HUB
+  return { href: entry.href, ...entry.copy[locale] }
+}
+
+/**
+ * Yazının konusuna uyan BÜTÜN ürün sayfaları, kendi kutusunun sayfası önce. Ürün sayfalarındaki yazı listesi bunu
+ * kullanır: yalnız ilk eşleşme kullanılırsa ör. bir restoran stok yazısı genel stok takibi sayfasında hiç görünmez.
+ */
+export function hubsForPost(slug: string, tags: readonly string[] = [], locale: Locale = "tr"): string[] {
+  const hrefs = matchingHubs(slug, tags, locale).map((entry) => entry.href)
+  return hrefs.length > 0 ? [...new Set(hrefs)] : [DEFAULT_HUB.href]
+}
+
+/**
+ * Ürün sayfasının yazı listesinde önce gelen yazılar (dil → sayfa → slug'lar). Birleştirme (blog-redirects.json)
+ * sonrasında her ticari konuda ayakta kalan yazılar buraya yazılır; böylece "taranmış ama dizine eklenmemiş"
+ * yazılar güçlü bir sayfadan sabit bağlantı alır.
+ */
+export const PINNED_POSTS: Partial<Record<Locale, Record<string, readonly string[]>>> = {
+  tr: {
+    "/cozumler/stok-takibi": ["<stok-sayimi-nasil-yapilir>", "<stok-takip-programi-secimi>"],
+    "/cozumler/e-fatura": ["<e-faturaya-gecis-rehberi>"],
+  },
+  en: {
+    "/cozumler/e-fatura": ["<e-invoicing-software-cost>"],
+  },
+}

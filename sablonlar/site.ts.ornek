@@ -1,0 +1,114 @@
+/**
+ * site.ts: sitenin kimlik bilgisi için tek kaynak.
+ *
+ * NE İŞE YARAR
+ *   Marka adı, alan adı, logo, yasal unvan, adres, iletişim, sosyal hesaplar ve yazılım dizini profilleri
+ *   (G2, Capterra, Wikidata …) bu dosyada durur. JSON-LD (Organization / WebSite), llms.txt, altbilgi ve
+ *   iletişim sayfası buradan okur. Böylece arama motorlarına ve yapay zekâ asistanlarına giden şirket bilgisi
+ *   her yerde aynı kalır (varlık tutarlılığı, "entity consistency").
+ *
+ * NEREYE KONUR
+ *   lib/site.ts   (diğer şablonlar "@/lib/site" diye içe aktarır)
+ *
+ * KURALLAR
+ *   - Yalnız şirketin onayladığı, herkese açık bilgi yazılır. Gizli anahtar, iç adres, kişisel telefon yazılmaz.
+ *   - Emin olunmayan alan (vergi no, KEP adresi, kuruluş yılı …) boş bırakılır; uydurulmaz.
+ *   - DIRECTORY_PROFILES'a yalnız gerçek tarayıcıda açılıp doğrulanmış ve girişsiz görülebilen sayfalar girer.
+ *     Giriş sayfasına yönlenen ya da 404 veren profil sameAs'e konmaz.
+ *   - Yasal metinler (gizlilik, şartlar) kendi kopyalarını taşıyabilir; hukukun onayladığı metne buradan dokunulmaz.
+ *   - "<...>" ile yazılan her şey yer tutucudur; yayına almadan önce hepsi doldurulur.
+ */
+
+import type { Locale } from "@/lib/i18n"
+
+export const SITE = {
+  name: "<MARKA>",
+  url: "https://<ALAN_ADI>",
+  legalName: "<YASAL_UNVAN>",
+  /** Ürünü geliştiren üst şirket varsa ("<MARKA> · by <ANA_SIRKET>"). Yoksa alanı ve kullanımlarını silin. */
+  parentName: "<ANA_SIRKET>",
+  parent: { url: "https://<ANA_SIRKET_ALAN_ADI>", linkedin: "https://www.linkedin.com/company/<ANA_SIRKET_SAYFASI>" },
+  /** Geniş logo (yazılı marka). */
+  logo: "https://<ALAN_ADI>/logo/wordmark.png",
+  /**
+   * Kare logo. Arama sonuçları ve yapay zekâ cevapları kare logo gösterir; yalnız geniş logo verilince başka bir
+   * şirketin aynı adlı görselini çekebilirler. En az 112x112, tercihen 600 px üstü.
+   */
+  logoSquare: { url: "https://<ALAN_ADI>/logo/logo-square.png", width: 608, height: 608 },
+  /** İnsanların yazdığı diğer biçimler; alan adını da ekleyin (adı başka ürünlerle karışan markalarda şart). */
+  alternateNames: ["<MARKA_BITISIK_YAZIM>", "<ALAN_ADI>"],
+  /**
+   * Adı benzeyen başka ürünlerden ayıran tek cümle (disambiguatingDescription). Konum, üst şirket, alan adı ve
+   * "şununla ilgisi yoktur" bilgisini taşır. Her dilde ayrı yazılır.
+   */
+  disambiguation: {
+    tr: "<ŞEHİR> merkezli <ÜRÜN_TÜRÜ> (<ALAN_ADI>); yasal unvanı <YASAL_UNVAN>'dır ve adı benzeyen <BENZER_ADLI_URUNLER> ile ilgisi yoktur.",
+    en: "<CITY>-based <PRODUCT_TYPE> (<ALAN_ADI>); its legal name is <YASAL_UNVAN>, and it is not related to similarly named <SIMILAR_PRODUCTS>.",
+    de: "<PRODUKTTYP> mit Sitz in <STADT> (<ALAN_ADI>); rechtlicher Name <YASAL_UNVAN>; keine Verbindung zu ähnlich benannten <ÄHNLICHE_PRODUKTE>.",
+  } satisfies Record<Locale, string>,
+  /** Şirketin bir paragraflık tanımı: Organization.description ve llms.txt'nin "> " satırı buradan okur. */
+  description: {
+    tr: "<MARKA>, <ÜRÜNÜN NE YAPTIĞI, KİME, HANGİ KANALDA: 1-2 CÜMLE, DOĞRULANABİLİR İDDİALARLA>.",
+    en: "<MARKA> is <WHAT IT DOES, FOR WHOM, ON WHICH CHANNELS: 1-2 SENTENCES, VERIFIABLE CLAIMS ONLY>.",
+    de: "<MARKA> ist <WAS ES TUT, FÜR WEN, AUF WELCHEN KANÄLEN: 1-2 SÄTZE>.",
+  } satisfies Record<Locale, string>,
+  address: {
+    street: "<SOKAK VE NUMARA>",
+    locality: "<İLÇE>",
+    region: "<İL>",
+    country: "TR",
+  },
+  /** Kayıt numarası (Türkiye için MERSİS). Yoksa alanı ve json-ld.tsx'teki identifier bloğunu silin. */
+  registryId: { propertyID: "MERSİS", value: "<MERSIS_NO>" },
+  email: "<DESTEK_EPOSTASI>",
+  phone: { display: "<+90 XXX XXX XX XX>", e164: "<+90XXXXXXXXXX>" },
+  /** Yönetim ekibi: /about sayfasındakiyle birebir aynı tutulur. Person düğümleri ve blog yazarı eşleşmesi buradan. */
+  team: [
+    { name: "<AD SOYAD>", jobTitle: "Founder & CEO", founder: true },
+    { name: "<AD SOYAD>", jobTitle: "CTO", founder: false, linkedin: "https://www.linkedin.com/in/<PROFIL>/" },
+  ] as { name: string; jobTitle: string; founder: boolean; linkedin?: string }[],
+  social: {
+    linkedin: "https://www.linkedin.com/company/<SAYFA>",
+    instagram: "https://www.instagram.com/<HESAP>",
+    youtube: "https://www.youtube.com/@<KANAL>",
+  },
+} as const
+
+/**
+ * Ana sayfanın arama başlığı ve açıklaması; layout'un varsayılan title/description'ı ve paylaşım kartı buradan
+ * okur. Başlık: marka + ana arama terimi, en fazla 65 karakter. Açıklama: en fazla 155-160 karakter.
+ */
+export const HOME_OPEN_GRAPH: Record<Locale, { title: string; description: string }> = {
+  tr: {
+    title: "<MARKA> | <ANA TERİM 1> ve <ANA TERİM 2>",
+    description: "<ÜRÜNÜN EN GÜÇLÜ, DOĞRULANABİLİR 2-3 ÖZELLİĞİ; RAKAM VARSA SİTEDE YAYINLI OLAN RAKAM>.",
+  },
+  en: {
+    title: "<MARKA> | <HEAD TERM 1> for <AUDIENCE>",
+    description: "<TOP 2-3 VERIFIABLE FEATURES>.",
+  },
+  de: {
+    title: "<MARKA> | <HAUPTBEGRIFF>",
+    description: "<2-3 ÜBERPRÜFBARE MERKMALE>.",
+  },
+}
+
+/**
+ * Yazılım dizini ve bilgi tabanı profilleri. Hepsi Organization.sameAs'e girer; `onAbout: true` olanlar /about
+ * sayfasında da bağlantı olarak görünür. Bir profili eklemeden önce:
+ *   1. Gerçek tarayıcıda, oturum açmadan açın (bot korumalı siteler araçlara 403 verir, bu "yok" demek değildir).
+ *   2. Adres kalıcı mı bakın (bazı dizinler ilk adresi sonradan değiştirir; eski adres 404 olur).
+ *   3. Profilde ürün adı ve alan adı doğru mu bakın.
+ * "Doğrulanmış satıcı" rozeti için sitede takip edilebilir (nofollow olmayan) bağlantı isteyen dizinlerde /about
+ * bağlantısına rel="nofollow" eklenmez.
+ */
+export const DIRECTORY_PROFILES: { name: string; url: string; onAbout?: boolean }[] = [
+  { name: "Wikidata", url: "https://www.wikidata.org/wiki/<QID>" },
+  { name: "G2", url: "https://www.g2.com/products/<URUN>/reviews", onAbout: true },
+  { name: "Capterra", url: "https://www.capterra.com/p/<ID>/<URUN>/", onAbout: true },
+  { name: "Crunchbase", url: "https://www.crunchbase.com/organization/<URUN>", onAbout: true },
+  { name: "Trustpilot", url: "https://www.trustpilot.com/review/<ALAN_ADI>", onAbout: true },
+]
+
+/** Şirketin kendisi olan profiller: sosyal hesaplar + dizin profilleri. JSON-LD sameAs bunu kullanır. */
+export const SAME_AS: string[] = [...Object.values(SITE.social), ...DIRECTORY_PROFILES.map((profile) => profile.url)]
